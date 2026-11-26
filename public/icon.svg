@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#0B0F17"/>
+  <rect x="32" y="32" width="448" height="448" rx="88" fill="#111827" stroke="#10B981" stroke-width="12"/>
+  <!-- Dumbbell & Pulse Graphic inside safe zone -->
+  <g transform="translate(0, 8)">
+    <rect x="96" y="188" width="44" height="120" rx="14" fill="#10B981"/>
+    <rect x="148" y="212" width="28" height="72" rx="8" fill="#34D399"/>
+    <rect x="372" y="188" width="44" height="120" rx="14" fill="#10B981"/>
+    <rect x="336" y="212" width="28" height="72" rx="8" fill="#34D399"/>
+    <path d="M176 248 L218 248 L238 192 L274 304 L294 248 L336 248" fill="none" stroke="#F59E0B" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

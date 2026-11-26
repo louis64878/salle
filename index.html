@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>IronPulse — Surcharge Progressive & Suivi Salle</title>
+    <meta name="description" content="Compagnon d'entraînement mobile et desktop pour le suivi de surcharge progressive (+1 cran), variantes d'exercices avec schémas anatomiques, chronomètre de repos et graphiques de progression hebdomadaire." />
+    <meta property="og:title" content="IronPulse — Surcharge Progressive & Suivi Salle" />
+    <meta property="og:description" content="Compagnon d'entraînement mobile et desktop pour le suivi de surcharge progressive (+1 cran), variantes d'exercices avec schémas anatomiques, chronomètre de repos et graphiques de progression hebdomadaire." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="IronPulse" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('ironpulse_theme');
+          var theme = saved === 'light' ? 'light' : 'dark';
+          var root = document.documentElement;
+          if (theme === 'dark') {
+            root.classList.add('dark');
+          } else {
+            root.classList.remove('dark');
+          }
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : '#F2F2F7');
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body class="bg-[#F2F2F7] dark:bg-black text-[#1D1D1F] dark:text-[#F5F5F7] antialiased selection:bg-[#007AFF]/20 dark:selection:bg-[#0A84FF]/30 selection:text-[#1D1D1F] dark:selection:text-[#F5F5F7]">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

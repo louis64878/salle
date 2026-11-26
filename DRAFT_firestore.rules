@@ -1,0 +1,104 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidUserWorkoutState(data) {
+      return data.keys().hasAll([
+        'ownerId',
+        'activeProgramId',
+        'selectedDayIdByProgram',
+        'selectedVariantBySlot',
+        'loggedSetsByDayAndSlot',
+        'completedSessions',
+        'weeklyHistoryByBenchmark',
+        'lastSavedAt',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId',
+        'activeProgramId',
+        'selectedDayIdByProgram',
+        'selectedVariantBySlot',
+        'loggedSetsByDayAndSlot',
+        'completedSessions',
+        'weeklyHistoryByBenchmark',
+        'lastSavedAt',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.ownerId is string &&
+      data.ownerId == request.auth.uid &&
+      isValidId(data.ownerId) &&
+      data.activeProgramId is string &&
+      data.activeProgramId.size() <= 16 &&
+      (data.activeProgramId == 'pplul' || data.activeProgramId == 'ulul') &&
+      data.selectedDayIdByProgram is map &&
+      data.selectedDayIdByProgram.size() <= 10 &&
+      data.selectedVariantBySlot is map &&
+      data.selectedVariantBySlot.size() <= 100 &&
+      data.loggedSetsByDayAndSlot is map &&
+      data.loggedSetsByDayAndSlot.size() <= 100 &&
+      data.completedSessions is map &&
+      data.completedSessions.size() <= 50 &&
+      data.weeklyHistoryByBenchmark is map &&
+      data.weeklyHistoryByBenchmark.size() <= 50 &&
+      data.lastSavedAt is string &&
+      data.lastSavedAt.size() >= 1 &&
+      data.lastSavedAt.size() <= 32 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /userWorkouts/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserWorkoutState(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserWorkoutState(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'activeProgramId',
+          'selectedDayIdByProgram',
+          'selectedVariantBySlot',
+          'loggedSetsByDayAndSlot',
+          'completedSessions',
+          'weeklyHistoryByBenchmark',
+          'lastSavedAt',
+          'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+    }
+  }
+}

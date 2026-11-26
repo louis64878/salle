@@ -1,0 +1,82 @@
+{
+  "entities": {
+    "UserWorkoutState": {
+      "title": "UserWorkoutState",
+      "description": "Stores a user's complete progressive overload workout state, selected variants, logged sets, completed sessions, weekly progression history, and daily sports nutrition state.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "The Firebase Auth UID of the workout owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activeProgramId": {
+          "type": "string",
+          "description": "Active workout program identifier.",
+          "enum": ["pplul", "ulul"],
+          "maxLength": 16
+        },
+        "selectedDayIdByProgram": {
+          "type": "object",
+          "description": "Map of program ID to selected day ID."
+        },
+        "selectedVariantBySlot": {
+          "type": "object",
+          "description": "Map of day and slot key to selected exercise variant ID."
+        },
+        "loggedSetsByDayAndSlot": {
+          "type": "object",
+          "description": "Map of day and slot key to array of logged sets."
+        },
+        "completedSessions": {
+          "type": "object",
+          "description": "Map of completed workout day IDs to completion records."
+        },
+        "weeklyHistoryByBenchmark": {
+          "type": "object",
+          "description": "Map of benchmark exercise ID to weekly progression history list."
+        },
+        "nutritionState": {
+          "type": "object",
+          "description": "Daily sports nutrition tracking, selected budget meal options, hydration, creatine, and checked grocery items."
+        },
+        "lastSavedAt": {
+          "type": "string",
+          "description": "Human-readable time string of last update.",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "activeProgramId",
+        "selectedDayIdByProgram",
+        "selectedVariantBySlot",
+        "loggedSetsByDayAndSlot",
+        "completedSessions",
+        "weeklyHistoryByBenchmark",
+        "lastSavedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/userWorkouts/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserWorkoutState"
+      },
+      "description": "Private workout and nutrition state document owned strictly by the authenticated user."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "IronPulse — Surcharge Progressive & Suivi Salle",
+  "description": "Compagnon d'entraînement mobile et desktop pour le suivi de surcharge progressive (+1 cran), variantes d'exercices avec schémas anatomiques, chronomètre de repos et graphiques de progression hebdomadaire.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
