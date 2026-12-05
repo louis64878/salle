@@ -62,6 +62,7 @@ import {
   saveStateToDeviceDB,
   loadStateFromDeviceDB
 } from './utils/deviceStorage';
+import { rolloverNutritionDay, toLocalDateKey } from './utils/nutritionCoach';
 import { usePWAInstall, useOnlineStatus } from './utils/usePWA';
 import {
   getNotificationPermissionState,
@@ -76,7 +77,11 @@ import {
   isIOSDevice,
   isIOSChrome,
   requestScreenWakeLock,
-  releaseScreenWakeLock
+  releaseScreenWakeLock,
+  refreshPushSubscription,
+  getIOSAutoShortcutEnabled,
+  setIOSAutoShortcutEnabled,
+  launchIOSNativeTimer
 } from './utils/backgroundTimer';
 import {
   WEEKDAYS_FR,
@@ -215,6 +220,30 @@ export default function App() {
     saveStateToDeviceDB(STORAGE_KEY, appState);
   }, [appState]);
 
+  // Clôture nutrition automatique à minuit : archive la journée puis remet à zéro
+  // repas cochés, boosters, eau et créatine (vérifié au lancement, au retour au
+  // premier plan et chaque minute tant que l'app est ouverte).
+  const nutritionTrackingDate = appState.nutritionState?.trackingDate;
+  useEffect(() => {
+    const runRollover = () => {
+      const todayKey = toLocalDateKey();
+      setAppState((prev) => {
+        const next = rolloverNutritionDay(prev.nutritionState || DEFAULT_NUTRITION_STATE, todayKey);
+        return next ? { ...prev, nutritionState: next } : prev;
+      });
+    };
+    runRollover();
+    const intervalId = window.setInterval(runRollover, 60_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') runRollover();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [nutritionTrackingDate]);
+
   // Listen to Firebase Auth state
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -343,6 +372,9 @@ export default function App() {
   const [isPiPActive, setIsPiPActive] = useState<boolean>(false);
   const [isRestModalOpen, setIsRestModalOpen] = useState<boolean>(false);
   const [wakeLockActive, setWakeLockActive] = useState<boolean>(false);
+  // iPhone : lance automatiquement le vrai minuteur Horloge (raccourci « ReposSalle »)
+  // à chaque série validée. Fiable à 100 %, contrairement au Web Push sur iOS.
+  const [iosAutoShortcut, setIosAutoShortcut] = useState<boolean>(() => getIOSAutoShortcutEnabled());
 
   const restEndTimeMsRef = useRef<number | null>(null);
   const restContextLabelRef = useRef<string>('');
@@ -385,10 +417,36 @@ export default function App() {
     };
 
     initPushArchitecture();
+
+    // Au retour au premier plan, on revérifie l'abonnement Push (clé VAPID changée,
+    // abonnement révoqué par iOS…) — au plus une fois toutes les 10 minutes.
+    let lastRefreshMs = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - lastRefreshMs < 10 * 60_000) return;
+      lastRefreshMs = Date.now();
+      refreshPushSubscription().catch(() => {});
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     return () => {
       active = false;
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
+
+  const handleToggleIOSAutoShortcut = () => {
+    setIosAutoShortcut((prev) => {
+      const next = !prev;
+      setIOSAutoShortcutEnabled(next);
+      triggerSaveNotification(
+        next
+          ? 'Minuteur iPhone automatique activé ✓ (raccourci ReposSalle à chaque série)'
+          : 'Minuteur iPhone automatique désactivé'
+      );
+      return next;
+    });
+  };
 
   const handleAdjustTimerSeconds = (deltaSec: number) => {
     if (!restEndTimeMsRef.current) return;
@@ -409,7 +467,9 @@ export default function App() {
     } catch {
       // Ignore storage error
     }
-    scheduleBackgroundRestPush(rem, restContextLabelRef.current, deviceId);
+    if (!(iosAutoShortcut && isIOSDevice())) {
+      scheduleBackgroundRestPush(rem, restContextLabelRef.current, deviceId);
+    }
     triggerSaveNotification(`${deltaSec > 0 ? '+' : ''}${deltaSec}s`);
   };
 
@@ -469,6 +529,14 @@ export default function App() {
       );
     } catch {
       // Ignore storage error
+    }
+
+    // iPhone + option activée : vrai minuteur Horloge, et pas de Web Push en
+    // doublon (sinon deux alertes à la fin du repos).
+    if (iosAutoShortcut && isIOSDevice()) {
+      launchIOSNativeTimer(cleanSec);
+      cancelBackgroundRestPush(deviceId);
+      return;
     }
 
     // Schedule reliable server Web Push (with SW TimestampTrigger / local fallback)
@@ -535,7 +603,9 @@ export default function App() {
           setRestSecondsLeft(remainingSec);
           setRestContextLabel(contextLabel);
           setRestTimerRunning(true);
-          scheduleBackgroundRestPush(remainingSec, contextLabel, deviceId);
+          if (!(getIOSAutoShortcutEnabled() && isIOSDevice())) {
+            scheduleBackgroundRestPush(remainingSec, contextLabel, deviceId);
+          }
         } else {
           localStorage.removeItem('ironpulse_active_rest_timer');
         }
@@ -2435,6 +2505,8 @@ export default function App() {
         onToggleWakeLock={handleToggleWakeLock}
         isIOS={isIOS || isIOSDevice()}
         notifPermission={notifPermission}
+        iosAutoShortcut={iosAutoShortcut}
+        onToggleIOSAutoShortcut={handleToggleIOSAutoShortcut}
         onRequestNotifications={handleEnableNotifications}
       />
     </div>

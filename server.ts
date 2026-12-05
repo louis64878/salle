@@ -29,25 +29,44 @@ function loadOrCreateVapidKeys(): VapidKeyPair {
     };
   }
 
-  const keyStorePath = path.join(os.tmpdir(), 'ironpulse-vapid-keys.json');
-  try {
-    if (fs.existsSync(keyStorePath)) {
-      const raw = fs.readFileSync(keyStorePath, 'utf-8');
-      const parsed = JSON.parse(raw) as VapidKeyPair;
-      if (parsed.publicKey && parsed.privateKey) {
-        return parsed;
+  // Sans variables d'environnement, les clés étaient régénérées à chaque redémarrage
+  // du conteneur (os.tmpdir() est effacé) : tous les abonnements Push existants
+  // devenaient invalides et les notifications « s'arrêtaient au bout d'un moment ».
+  // On essaie d'abord un fichier dans le projet, puis tmp, et on prévient fort.
+  const candidatePaths = [
+    path.join(__dirname, '.data', 'vapid-keys.json'),
+    path.join(os.tmpdir(), 'ironpulse-vapid-keys.json')
+  ];
+  for (const keyStorePath of candidatePaths) {
+    try {
+      if (fs.existsSync(keyStorePath)) {
+        const parsed = JSON.parse(fs.readFileSync(keyStorePath, 'utf-8')) as VapidKeyPair;
+        if (parsed.publicKey && parsed.privateKey) {
+          console.warn(
+            `[WebPush] Clés VAPID lues depuis ${keyStorePath}. Copie-les dans VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY pour qu'elles survivent aux redéploiements.`
+          );
+          return parsed;
+        }
       }
+    } catch {
+      // Essai suivant
     }
-  } catch {
-    // Regenerate below
   }
 
   const generated = webpush.generateVAPIDKeys();
-  try {
-    fs.writeFileSync(keyStorePath, JSON.stringify(generated, null, 2), 'utf-8');
-  } catch {
-    // Ignore disk write restriction
+  for (const keyStorePath of candidatePaths) {
+    try {
+      fs.mkdirSync(path.dirname(keyStorePath), { recursive: true });
+      fs.writeFileSync(keyStorePath, JSON.stringify(generated, null, 2), 'utf-8');
+      break;
+    } catch {
+      // Essai suivant
+    }
   }
+  console.warn(
+    '[WebPush] ⚠️ Nouvelles clés VAPID générées. Ajoute ces deux secrets dans AI Studio sinon les abonnements Push casseront au prochain redémarrage :\n' +
+      `VAPID_PUBLIC_KEY=${generated.publicKey}\nVAPID_PRIVATE_KEY=${generated.privateKey}`
+  );
   return generated;
 }
 
@@ -63,6 +82,18 @@ interface ScheduledJob {
 
 // Active scheduled pushes keyed by subscription endpoint (or custom clientKey)
 const scheduledPushJobs = new Map<string, ScheduledJob>();
+
+// Abonnements refusés par Apple/Google (404/410 = expiré, 403 = clé VAPID différente).
+// Au prochain /schedule on renvoie 410 pour que le client se réabonne au lieu
+// de croire que la notification partira.
+const deadEndpoints = new Map<string, number>();
+
+function markIfDead(endpoint: string, err: unknown) {
+  const statusCode = (err as { statusCode?: number })?.statusCode;
+  if (statusCode === 404 || statusCode === 410 || statusCode === 403) {
+    deadEndpoints.set(endpoint, statusCode);
+  }
+}
 
 function cancelJob(jobKey: string): boolean {
   const existing = scheduledPushJobs.get(jobKey);
@@ -130,6 +161,11 @@ async function startServer() {
       return;
     }
 
+    if (deadEndpoints.has(subscription.endpoint)) {
+      res.status(410).json({ error: 'subscription_expired', status: deadEndpoints.get(subscription.endpoint) });
+      return;
+    }
+
     const jobKey = typeof clientKey === 'string' && clientKey ? clientKey : subscription.endpoint;
     cancelJob(jobKey);
 
@@ -150,6 +186,7 @@ async function startServer() {
           label: safeLabel
         });
       } catch (err) {
+        markIfDead(subscription.endpoint, err);
         console.warn('[WebPush] Delivery failed:', err instanceof Error ? err.message : err);
       }
     }, delayMs);
@@ -193,6 +230,12 @@ async function startServer() {
       });
       res.json({ ok: true });
     } catch (err) {
+      markIfDead(subscription.endpoint, err);
+      const statusCode = (err as { statusCode?: number })?.statusCode;
+      if (statusCode === 404 || statusCode === 410 || statusCode === 403) {
+        res.status(410).json({ error: 'subscription_expired', status: statusCode });
+        return;
+      }
       res.status(502).json({
         error: 'Push delivery failed',
         detail: err instanceof Error ? err.message : String(err)

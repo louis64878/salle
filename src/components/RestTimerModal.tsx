@@ -13,7 +13,11 @@ import {
   Sparkles,
   Bell
 } from 'lucide-react';
-import { playRestFinishedAlertSound } from '../utils/backgroundTimer';
+import {
+  playRestFinishedAlertSound,
+  buildIOSShortcutUrl,
+  IOS_SHORTCUT_NAME
+} from '../utils/backgroundTimer';
 
 interface RestTimerModalProps {
   isOpen: boolean;
@@ -34,6 +38,8 @@ interface RestTimerModalProps {
   isIOS: boolean;
   notifPermission: NotificationPermission | 'unsupported';
   onRequestNotifications: () => void;
+  iosAutoShortcut: boolean;
+  onToggleIOSAutoShortcut: () => void;
 }
 
 export const RestTimerModal: React.FC<RestTimerModalProps> = ({
@@ -54,7 +60,9 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
   onToggleWakeLock,
   isIOS,
   notifPermission,
-  onRequestNotifications
+  onRequestNotifications,
+  iosAutoShortcut,
+  onToggleIOSAutoShortcut
 }) => {
   if (!isOpen) return null;
 
@@ -66,7 +74,7 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
     1,
     Math.round(secondsLeft > 0 ? secondsLeft : totalSeconds || 90)
   );
-  const iosShortcutUrl = `shortcuts://run-shortcut?name=ReposSalle&input=text&text=${iosTimerDurationSec}`;
+  const iosShortcutUrl = buildIOSShortcutUrl(iosTimerDurationSec);
 
   const progressFraction =
     totalSeconds > 0 ? Math.max(0, Math.min(1, (totalSeconds - secondsLeft) / totalSeconds)) : 0;
@@ -335,11 +343,44 @@ export const RestTimerModal: React.FC<RestTimerModalProps> = ({
             </div>
             {isIOS && (
               <div className="text-[11px] text-[#6E6E73] dark:text-[#98989D]">
-                Dans l&apos;app Raccourcis (2 blocs) : « Recevoir l&apos;entrée » → « Démarrer le minuteur de [Entrée] secondes ».
+                Dans l&apos;app Raccourcis, crée « {IOS_SHORTCUT_NAME} » (2 blocs) : « Recevoir l&apos;entrée » → « Démarrer le minuteur de [Entrée] secondes ». Les notifications web iOS peuvent être coupées par le système ; l&apos;Horloge, jamais.
               </div>
             )}
           </div>
         </div>
+
+        {isIOS && (
+          <button
+            type="button"
+            onClick={onToggleIOSAutoShortcut}
+            className={`w-full p-2.5 rounded-[14px] border text-left flex items-center justify-between gap-3 transition-all ${
+              iosAutoShortcut
+                ? 'bg-[#FF9500]/12 dark:bg-[#FF9F0A]/16 border-[#FF9500]/40 dark:border-[#FF9F0A]/40'
+                : 'bg-white dark:bg-[#1C1C1E] border-black/[0.06] dark:border-white/[0.08]'
+            }`}
+            aria-pressed={iosAutoShortcut}
+          >
+            <div className="min-w-0">
+              <div className="font-semibold text-[12px] text-[#1D1D1F] dark:text-[#F5F5F7]">
+                Minuteur iPhone automatique
+              </div>
+              <div className="text-[10px] text-[#6E6E73] dark:text-[#98989D] leading-snug">
+                Chaque série validée lance l&apos;Horloge (temps de repos de l&apos;exercice). Le Push web est coupé pour éviter la double alerte.
+              </div>
+            </div>
+            <span
+              className={`w-11 h-6 rounded-full shrink-0 relative transition-colors ${
+                iosAutoShortcut ? 'bg-[#34C759] dark:bg-[#30D158]' : 'bg-[#E5E5EA] dark:bg-[#3A3A3C]'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                  iosAutoShortcut ? 'left-[22px]' : 'left-0.5'
+                }`}
+              />
+            </span>
+          </button>
+        )}
 
         {/* Bottom Primary Controls: Web Timer + Minuteur iOS natif */}
         <div className="space-y-2 pt-1">

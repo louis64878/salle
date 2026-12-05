@@ -139,3 +139,25 @@ self.addEventListener('message', (event) => {
     }, delayMs);
   }
 });
+
+// Le navigateur a renouvelé / révoqué l'abonnement : on en recrée un tout de suite
+// avec la clé VAPID actuelle du serveur. Le client renverra le nouvel abonnement
+// au prochain repos (le serveur ne stocke pas les abonnements).
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    fetch('/api/push/vapid-public-key')
+      .then((res) => res.json())
+      .then(({ publicKey }) => {
+        if (!publicKey) return undefined;
+        const padding = '='.repeat((4 - (publicKey.length % 4)) % 4);
+        const raw = atob((publicKey + padding).replace(/-/g, '+').replace(/_/g, '/'));
+        const key = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i += 1) key[i] = raw.charCodeAt(i);
+        return self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key
+        });
+      })
+      .catch(() => undefined)
+  );
+});

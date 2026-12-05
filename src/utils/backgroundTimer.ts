@@ -49,7 +49,20 @@ export const registerPushServiceWorker = async (): Promise<ServiceWorkerRegistra
   }
 };
 
-export const subscribeToWebPush = async (): Promise<PushSubscription | null> => {
+function subscriptionMatchesKey(sub: PushSubscription, key: Uint8Array): boolean {
+  const current = sub.options?.applicationServerKey;
+  // Safari n'expose pas toujours la clé : dans le doute on considère que c'est bon,
+  // le serveur renverra 410 si l'abonnement est réellement mort.
+  if (!current) return true;
+  const bytes = new Uint8Array(current);
+  if (bytes.length !== key.length) return false;
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (bytes[i] !== key[i]) return false;
+  }
+  return true;
+}
+
+export const subscribeToWebPush = async (forceRenew = false): Promise<PushSubscription | null> => {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
     return null;
   }
@@ -62,17 +75,38 @@ export const subscribeToWebPush = async (): Promise<PushSubscription | null> => 
     if (!reg || !reg.pushManager) return null;
 
     const existing = await reg.pushManager.getSubscription();
-    if (existing) {
+
+    let publicKey: string | undefined;
+    try {
+      const res = await fetch('/api/push/vapid-public-key');
+      if (res.ok) {
+        publicKey = ((await res.json()) as { publicKey?: string }).publicKey;
+      }
+    } catch {
+      // Hors ligne : on garde l'abonnement existant tel quel
+    }
+
+    if (!publicKey) {
       cachedSubscription = existing;
       return existing;
     }
 
-    const res = await fetch('/api/push/vapid-public-key');
-    if (!res.ok) return null;
-    const { publicKey } = (await res.json()) as { publicKey?: string };
-    if (!publicKey) return null;
-
     const applicationServerKey = urlBase64ToUint8Array(publicKey);
+
+    // Si le serveur a changé de clé VAPID (redémarrage sans secrets), l'ancien
+    // abonnement est mort : on le remplace au lieu de le réutiliser en silence.
+    if (existing && !forceRenew && subscriptionMatchesKey(existing, applicationServerKey)) {
+      cachedSubscription = existing;
+      return existing;
+    }
+    if (existing) {
+      try {
+        await existing.unsubscribe();
+      } catch {
+        // Ignore
+      }
+    }
+
     const subscription = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: applicationServerKey as BufferSource
@@ -141,22 +175,32 @@ export const scheduleBackgroundRestPush = async (
     return { mode: 'none' };
   }
 
-  const subscription = cachedSubscription || (await subscribeToWebPush());
-
   // 1. Primary path: Schedule Web Push on Express backend (works even if TikTok/iOS/Android suspends browser)
+  const postSchedule = (sub: PushSubscription) =>
+    fetch('/api/push/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscription: sub.toJSON(),
+        durationMs,
+        fireAtMs,
+        label,
+        clientKey
+      })
+    });
+
+  let subscription = cachedSubscription || (await subscribeToWebPush());
   if (subscription) {
     try {
-      const response = await fetch('/api/push/schedule', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subscription: subscription.toJSON(),
-          durationMs,
-          fireAtMs,
-          label,
-          clientKey
-        })
-      });
+      let response = await postSchedule(subscription);
+
+      // 410 = Apple/Google a révoqué l'abonnement : on se réabonne et on réessaie une fois
+      if (response.status === 410) {
+        cachedSubscription = null;
+        subscription = await subscribeToWebPush(true);
+        response = subscription ? await postSchedule(subscription) : response;
+      }
+
       if (response.ok) {
         // Cancel any local fallback so we never double-notify
         postMessageToServiceWorker({ type: 'CANCEL_LOCAL_FALLBACK' });
@@ -194,17 +238,73 @@ export const cancelBackgroundRestPush = async (clientKey?: string): Promise<void
 };
 
 export const sendTestWebPush = async (): Promise<boolean> => {
-  const subscription = cachedSubscription || (await subscribeToWebPush());
-  if (!subscription) return false;
-  try {
-    const res = await fetch('/api/push/test', {
+  const postTest = (sub: PushSubscription) =>
+    fetch('/api/push/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ subscription: subscription.toJSON() })
+      body: JSON.stringify({ subscription: sub.toJSON() })
     });
+  let subscription = cachedSubscription || (await subscribeToWebPush());
+  if (!subscription) return false;
+  try {
+    let res = await postTest(subscription);
+    if (res.status === 410) {
+      cachedSubscription = null;
+      subscription = await subscribeToWebPush(true);
+      if (!subscription) return false;
+      res = await postTest(subscription);
+    }
     return res.ok;
   } catch {
     return false;
+  }
+};
+
+/**
+ * À appeler au retour au premier plan : vérifie que l'abonnement Push est
+ * toujours valide (clé VAPID identique) et le recrée sinon.
+ */
+export const refreshPushSubscription = async (): Promise<void> => {
+  if (getNotificationPermissionState() !== 'granted') return;
+  cachedSubscription = null;
+  await subscribeToWebPush();
+};
+
+// ------------------------------------------------------------------
+// Minuteur natif iOS via le raccourci « ReposSalle »
+// ------------------------------------------------------------------
+const IOS_AUTO_SHORTCUT_KEY = 'ironpulse_ios_auto_shortcut';
+
+export const IOS_SHORTCUT_NAME = 'ReposSalle';
+
+export const buildIOSShortcutUrl = (seconds: number): string =>
+  `shortcuts://run-shortcut?name=${encodeURIComponent(IOS_SHORTCUT_NAME)}&input=text&text=${Math.max(
+    1,
+    Math.round(seconds)
+  )}`;
+
+export const getIOSAutoShortcutEnabled = (): boolean => {
+  try {
+    return localStorage.getItem(IOS_AUTO_SHORTCUT_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
+export const setIOSAutoShortcutEnabled = (enabled: boolean): void => {
+  try {
+    localStorage.setItem(IOS_AUTO_SHORTCUT_KEY, enabled ? '1' : '0');
+  } catch {
+    // Ignore
+  }
+};
+
+/** Lance le vrai minuteur Horloge de l'iPhone (doit être appelé dans un clic). */
+export const launchIOSNativeTimer = (seconds: number): void => {
+  try {
+    window.location.href = buildIOSShortcutUrl(seconds);
+  } catch {
+    // Ignore
   }
 };
 

@@ -48,6 +48,13 @@ import {
   BodyMeasurementEntry,
   DEFAULT_BODY_MEASUREMENTS
 } from '../utils/openGymEngine';
+import { NutritionCoachPanel } from './NutritionCoachPanel';
+import {
+  DailyNutritionSummary,
+  WeighInEntry,
+  getAdjustedTargets,
+  toLocalDateKey
+} from '../utils/nutritionCoach';
 
 export interface PersistedNutritionState {
   dayMode: NutritionDayMode;
@@ -63,6 +70,14 @@ export interface PersistedNutritionState {
     string,
     { dayNumber: number; label: string; completedAt: string }
   >;
+  // Suivi journalier automatique (clôture à minuit, heure locale)
+  trackingDate?: string;
+  lastEffectiveDayType?: 'training' | 'rest';
+  dailyHistory?: Record<string, DailyNutritionSummary>;
+  // Pesées + coach adaptatif
+  weighIns?: WeighInEntry[];
+  targetWeightKg?: number;
+  calorieAdjustmentKcal?: number;
 }
 
 export const DEFAULT_NUTRITION_STATE: PersistedNutritionState = {
@@ -75,9 +90,10 @@ export const DEFAULT_NUTRITION_STATE: PersistedNutritionState = {
   },
   completedMealSlots: {},
   boosterCounts: {},
-  waterIntakeMl: 1500,
+  waterIntakeMl: 0,
   creatineTaken: false,
-  checkedGroceryIds: {}
+  checkedGroceryIds: {},
+  calorieAdjustmentKcal: 0
 };
 
 // ==========================================
@@ -687,7 +703,18 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
         : 'training'
       : nutritionState.dayMode;
 
-  const targetMacros = MACRO_TARGETS_BY_DAY_TYPE[effectiveDayType];
+  const calorieAdjustmentKcal = nutritionState.calorieAdjustmentKcal || 0;
+  const targetMacros = getAdjustedTargets(effectiveDayType, calorieAdjustmentKcal);
+  const targetWeightKg = nutritionState.targetWeightKg ?? USER_NUTRITION_PROFILE.targetWeightKg;
+  const todayKey = toLocalDateKey();
+
+  // Mémorise le type de journée pour que la clôture de minuit archive les bons macros
+  React.useEffect(() => {
+    if (nutritionState.lastEffectiveDayType !== effectiveDayType) {
+      onUpdateNutritionState((prev) => ({ ...prev, lastEffectiveDayType: effectiveDayType }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveDayType, nutritionState.lastEffectiveDayType]);
 
   let plannedDailyCalories = 0;
   let plannedDailyProtein = 0;
@@ -1300,8 +1327,12 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
             </h1>
             <p className="text-[12px] text-[#6E6E73] dark:text-[#98989D] flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
               <span>
-                {USER_NUTRITION_PROFILE.heightCm} cm · {USER_NUTRITION_PROFILE.currentWeightKg} kg →{' '}
-                {USER_NUTRITION_PROFILE.targetWeightKg} kg
+                {USER_NUTRITION_PROFILE.heightCm} cm ·{' '}
+                {(nutritionState.weighIns?.length
+                  ? nutritionState.weighIns[nutritionState.weighIns.length - 1].kg
+                  : USER_NUTRITION_PROFILE.currentWeightKg
+                ).toFixed(1)}{' '}
+                kg → {targetWeightKg} kg
               </span>
               <span>·</span>
               <span className="font-semibold text-[#1D833A] dark:text-[#30D158]">
@@ -1333,7 +1364,7 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
                   : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
               }`}
             >
-              Séance (2 950)
+              Séance ({getAdjustedTargets('training', calorieAdjustmentKcal).calories.toLocaleString('fr-FR')})
             </button>
             <button
               type="button"
@@ -1344,7 +1375,7 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
                   : 'text-[#6E6E73] dark:text-[#98989D] hover:text-[#1D1D1F] dark:hover:text-[#F5F5F7]'
               }`}
             >
-              Repos (2 650)
+              Repos ({getAdjustedTargets('rest', calorieAdjustmentKcal).calories.toLocaleString('fr-FR')})
             </button>
           </div>
         </div>
@@ -1518,6 +1549,19 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Coach adaptatif : reste à manger, pesées, tendance, historique 7 jours */}
+        <NutritionCoachPanel
+          nutritionState={nutritionState}
+          onUpdateNutritionState={onUpdateNutritionState}
+          todayKey={todayKey}
+          targetWeightKg={targetWeightKg}
+          targetCalories={targetMacros.calories}
+          targetProteinG={targetMacros.proteinG}
+          consumedCalories={consumedCalories}
+          consumedProteinG={consumedProtein}
+          calorieAdjustmentKcal={calorieAdjustmentKcal}
+        />
 
         {/* Hydratation + Créatine + Boosters Express */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
