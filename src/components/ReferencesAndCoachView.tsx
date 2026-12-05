@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, SlidersHorizontal, ArrowRight } from 'lucide-react';
+import { Check, SlidersHorizontal, ArrowRight, History, ChevronDown, ChevronUp, Trophy } from 'lucide-react';
 import {
   ATHLETE_PROFILE,
   BENCHMARK_REFERENCES,
@@ -19,6 +19,7 @@ export const ReferencesAndCoachView: React.FC<ReferencesAndCoachViewProps> = ({
   onSelectProgram
 }) => {
   const [groupFilter, setGroupFilter] = useState<string>('Tous');
+  const [expandedRowId, setExpandedRowId] = useState<string | null>(null);
 
   const groups = [
     'Tous',
@@ -101,16 +102,79 @@ export const ReferencesAndCoachView: React.FC<ReferencesAndCoachViewProps> = ({
               {filteredRows.map((row) => {
                 const hist = weeklyHistoryByBenchmark[row.id] || [];
                 const latest = hist[hist.length - 1];
+                const lastThree = hist.slice(-3);
+                const maxLastThree =
+                  lastThree.length > 0
+                    ? Math.max(...lastThree.map((entry) => entry.weight))
+                    : row.newNumericWeight;
+                const isExpanded = expandedRowId === row.id;
+
                 return (
                   <tr
                     key={row.id}
-                    className="hover:bg-[#F2F2F7]/70 dark:hover:bg-[#2C2C2E]/70 transition-colors"
+                    className="hover:bg-[#F2F2F7]/70 dark:hover:bg-[#2C2C2E]/70 transition-colors align-top"
                   >
                     <td className="py-3 px-3 text-[#6E6E73] dark:text-[#98989D] whitespace-nowrap font-medium">
                       {row.muscleGroup}
                     </td>
                     <td className="py-3 px-3 font-semibold text-[#1D1D1F] dark:text-[#F5F5F7]">
-                      {row.exerciseName}
+                      <button
+                        type="button"
+                        onClick={() => setExpandedRowId((prev) => (prev === row.id ? null : row.id))}
+                        aria-expanded={isExpanded}
+                        className="inline-flex items-center gap-1.5 text-left hover:text-[#007AFF] dark:hover:text-[#0A84FF] transition-colors cursor-pointer"
+                        title={`Max 3 dernières séances : ${maxLastThree} ${row.unit}`}
+                      >
+                        <span>{row.exerciseName}</span>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#F2F2F7] dark:bg-[#2C2C2E] text-[10px] font-mono text-[#6E6E73] dark:text-[#98989D] shrink-0">
+                          <History className="w-3 h-3 text-[#007AFF] dark:text-[#0A84FF]" />
+                          <span>3s</span>
+                          {isExpanded ? (
+                            <ChevronUp className="w-2.5 h-2.5" />
+                          ) : (
+                            <ChevronDown className="w-2.5 h-2.5" />
+                          )}
+                        </span>
+                      </button>
+
+                      {isExpanded && lastThree.length > 0 && (
+                        <div className="mt-2 p-2.5 rounded-[12px] bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.08] space-y-1.5 font-normal">
+                          <div className="flex items-center justify-between gap-2 text-[11px]">
+                            <span className="font-semibold text-[#6E6E73] dark:text-[#98989D]">
+                              3 dernières séances
+                            </span>
+                            <span className="font-mono font-bold text-[#1D833A] dark:text-[#30D158] tabular-nums flex items-center gap-1">
+                              <Trophy className="w-3 h-3" />
+                              <span>Max : {maxLastThree} {row.unit}</span>
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {lastThree.map((entry, idx) => {
+                              const isPeak = entry.weight === maxLastThree;
+                              return (
+                                <div
+                                  key={`${entry.weekLabel}-${idx}`}
+                                  className={`p-1.5 rounded-[8px] text-[11px] font-mono tabular-nums ${
+                                    isPeak
+                                      ? 'bg-white dark:bg-[#1C1C1E] border border-[#34C759]/45 dark:border-[#30D158]/50'
+                                      : 'bg-white/70 dark:bg-[#1C1C1E]/75'
+                                  }`}
+                                >
+                                  <div className="text-[10px] font-sans text-[#6E6E73] dark:text-[#98989D] truncate">
+                                    {entry.weekLabel}
+                                  </div>
+                                  <div className="font-bold text-[#1D1D1F] dark:text-[#F5F5F7]">
+                                    {entry.weight} {row.unit}
+                                  </div>
+                                  <div className="text-[10px] text-[#6E6E73] dark:text-[#98989D]">
+                                    × {entry.reps} reps
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono text-[#6E6E73] dark:text-[#98989D] whitespace-nowrap tabular-nums">
                       {row.oldBenchmark}

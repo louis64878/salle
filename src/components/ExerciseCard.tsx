@@ -15,7 +15,8 @@ import {
   Trophy,
   AlertTriangle,
   Sliders,
-  ShieldCheck
+  ShieldCheck,
+  History
 } from 'lucide-react';
 import {
   WorkoutExerciseSlot,
@@ -74,6 +75,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
   const [showDetails, setShowDetails] = useState<boolean>(false);
   const [guideSubTab, setGuideSubTab] = useState<'steps' | 'video' | 'opengym'>('video');
   const [showMiniChart, setShowMiniChart] = useState<boolean>(false);
+  const [showTitleHistory, setShowTitleHistory] = useState<boolean>(false);
   const [isVideoPaused, setIsVideoPaused] = useState<boolean>(false);
   const [isSlowMotion, setIsSlowMotion] = useState<boolean>(false);
 
@@ -99,6 +101,13 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
     0,
     Math.min(...weeklyHistory.map((h) => h.weight)) * 0.85
   );
+
+  // 3 dernières séances issues de weeklyHistoryByBenchmark
+  const lastThreeSessions = weeklyHistory.slice(-3);
+  const maxLastThreeWeight =
+    lastThreeSessions.length > 0
+      ? Math.max(...lastThreeSessions.map((entry) => entry.weight))
+      : activeVariant.defaultWeight;
 
   const primaryMuscleNames = activeVariant.primaryMuscles
     .map((m) => MUSCLE_ZONE_LABELS[m])
@@ -210,9 +219,139 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = ({
               </>
             )}
           </div>
-          <h3 className="text-[17px] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] mt-0.5 tracking-[-0.02em] leading-snug">
-            {activeVariant.name}
-          </h3>
+          <div className="relative group/title mt-0.5">
+            <h3 className="text-[17px] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tracking-[-0.02em] leading-snug">
+              <button
+                type="button"
+                onClick={() => setShowTitleHistory((prev) => !prev)}
+                aria-expanded={showTitleHistory}
+                className="inline-flex items-center gap-1.5 text-left hover:text-[#007AFF] dark:hover:text-[#0A84FF] transition-colors focus:outline-none cursor-pointer"
+                title="Afficher l'historique de charge maximale des 3 dernières séances"
+              >
+                <span>{activeVariant.name}</span>
+                <span
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold align-middle transition-colors shrink-0 ${
+                    showTitleHistory
+                      ? 'bg-[#007AFF] dark:bg-[#0A84FF] text-white'
+                      : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-[#6E6E73] dark:text-[#98989D] group-hover/title:text-[#007AFF] dark:group-hover/title:text-[#0A84FF]'
+                  }`}
+                >
+                  <History className="w-3 h-3" />
+                  <span className="font-mono tabular-nums">3 séances</span>
+                  {showTitleHistory ? (
+                    <ChevronUp className="w-2.5 h-2.5" />
+                  ) : (
+                    <ChevronDown className="w-2.5 h-2.5" />
+                  )}
+                </span>
+              </button>
+            </h3>
+
+            {/* Infobulle au survol (desktop) lorsque la vue déroulante n'est pas verrouillée ouverte */}
+            {!showTitleHistory && lastThreeSessions.length > 0 && (
+              <div
+                role="tooltip"
+                className="hidden sm:group-hover/title:block absolute left-0 top-full mt-1.5 z-30 w-72 p-3 rounded-[16px] bg-white/95 dark:bg-[#2C2C2E]/95 backdrop-blur-xl border border-black/[0.08] dark:border-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.16)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.55)] pointer-events-none"
+              >
+                <div className="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-black/[0.06] dark:border-white/[0.08]">
+                  <span className="text-[11px] font-semibold text-[#6E6E73] dark:text-[#98989D] flex items-center gap-1">
+                    <History className="w-3 h-3 text-[#007AFF] dark:text-[#0A84FF]" />
+                    <span>3 dernières séances</span>
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-[#1D833A] dark:text-[#30D158] tabular-nums">
+                    Max : {maxLastThreeWeight} {activeVariant.unit}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {lastThreeSessions.map((session, idx) => {
+                    const isPeak = session.weight === maxLastThreeWeight;
+                    return (
+                      <div
+                        key={`${session.weekLabel}-${idx}`}
+                        className="flex items-center justify-between text-[11px] tabular-nums"
+                      >
+                        <span className="text-[#6E6E73] dark:text-[#98989D] font-medium">
+                          {idx + 1}. {session.weekLabel}
+                        </span>
+                        <span
+                          className={`font-mono font-semibold ${
+                            isPeak
+                              ? 'text-[#1D833A] dark:text-[#30D158]'
+                              : 'text-[#1D1D1F] dark:text-[#F5F5F7]'
+                          }`}
+                        >
+                          {session.weight} {activeVariant.unit} × {session.reps}
+                          {isPeak ? ' ★' : ''}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Petite vue déroulante au clic / toucher sur le titre (mobile & desktop) */}
+            {showTitleHistory && lastThreeSessions.length > 0 && (
+              <div className="mt-2 p-3 rounded-[14px] bg-[#F2F2F7] dark:bg-[#2C2C2E] border border-black/[0.06] dark:border-white/[0.09] space-y-2 animate-in fade-in duration-150">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-semibold text-[#1D1D1F] dark:text-[#F5F5F7] flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-[#007AFF] dark:text-[#0A84FF]" />
+                    <span>Charge max · 3 dernières séances</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-[#34C759]/14 dark:bg-[#30D158]/20 text-[#1D833A] dark:text-[#30D158] font-mono text-[11px] font-bold tabular-nums">
+                    Record 3 séances : {maxLastThreeWeight} {activeVariant.unit}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  {lastThreeSessions.map((session, idx) => {
+                    const isPeak = session.weight === maxLastThreeWeight;
+                    const prevSession = idx > 0 ? lastThreeSessions[idx - 1] : null;
+                    const diffKg = prevSession
+                      ? Number((session.weight - prevSession.weight).toFixed(2))
+                      : 0;
+
+                    return (
+                      <div
+                        key={`${session.weekLabel}-${idx}`}
+                        className={`p-2 rounded-[10px] border transition-colors ${
+                          isPeak
+                            ? 'bg-white dark:bg-[#1C1C1E] border-[#34C759]/45 dark:border-[#30D158]/50'
+                            : 'bg-white/75 dark:bg-[#1C1C1E]/80 border-black/[0.05] dark:border-white/[0.07]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-[#6E6E73] dark:text-[#98989D] font-medium">
+                          <span className="truncate">{session.weekLabel}</span>
+                          {isPeak && (
+                            <Trophy className="w-3 h-3 text-[#34C759] dark:text-[#30D158] shrink-0" />
+                          )}
+                        </div>
+                        <div className="font-mono text-[13px] font-bold text-[#1D1D1F] dark:text-[#F5F5F7] tabular-nums mt-0.5">
+                          {session.weight} <span className="text-[10px] font-normal">{activeVariant.unit}</span>
+                        </div>
+                        <div className="flex items-center justify-between gap-1 mt-0.5 text-[10px] font-mono tabular-nums">
+                          <span className="text-[#6E6E73] dark:text-[#98989D]">
+                            {session.reps} reps
+                          </span>
+                          {diffKg !== 0 && (
+                            <span
+                              className={
+                                diffKg > 0
+                                  ? 'text-[#1D833A] dark:text-[#30D158] font-semibold'
+                                  : 'text-[#C25E00] dark:text-[#FF9F0A]'
+                              }
+                            >
+                              {diffKg > 0 ? `+${diffKg}` : diffKg}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
