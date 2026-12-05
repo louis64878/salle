@@ -24,6 +24,7 @@ export interface DailyNutritionSummary {
   waterMl: number;
   creatineTaken: boolean;
   mealsDone: number;
+  plaisirMeals?: number;
 }
 
 export interface WeighInEntry {
@@ -88,6 +89,7 @@ export const computeConsumedTotals = (state: PersistedNutritionState, dayType: D
   let carbsG = 0;
   let fatsG = 0;
   let mealsDone = 0;
+  let plaisirMeals = 0;
 
   MEAL_SLOTS.forEach((slot) => {
     if (!state.completedMealSlots?.[slot.slotId]) return;
@@ -99,6 +101,7 @@ export const computeConsumedTotals = (state: PersistedNutritionState, dayType: D
     carbsG += m.carbsG;
     fatsG += m.fatsG;
     mealsDone += 1;
+    if (option.category === 'plaisir') plaisirMeals += 1;
   });
 
   QUICK_FOOD_BOOSTERS.forEach((b) => {
@@ -109,7 +112,7 @@ export const computeConsumedTotals = (state: PersistedNutritionState, dayType: D
     fatsG += b.fatsG * count;
   });
 
-  return { calories, proteinG, carbsG, fatsG, mealsDone };
+  return { calories, proteinG, carbsG, fatsG, mealsDone, plaisirMeals };
 };
 
 const hasAnyTracking = (state: PersistedNutritionState): boolean =>
@@ -152,7 +155,8 @@ export const rolloverNutritionDay = (
       targetProteinG: targets.proteinG,
       waterMl: state.waterIntakeMl || 0,
       creatineTaken: Boolean(state.creatineTaken),
-      mealsDone: totals.mealsDone
+      mealsDone: totals.mealsDone,
+      plaisirMeals: totals.plaisirMeals
     };
   }
 
@@ -395,3 +399,14 @@ export const suggestBoostersForGap = (
 
   return Object.values(result);
 };
+
+/** Repas plaisir validés sur les 7 derniers jours (aujourd'hui inclus). */
+export const countPlaisirMealsLast7Days = (
+  history: Record<string, DailyNutritionSummary> | undefined,
+  todayKey: string,
+  todayPlaisirMeals: number
+): number =>
+  Object.values(history || {}).reduce((sum, d) => {
+    const age = daysBetween(d.date, todayKey);
+    return age >= 1 && age <= 6 ? sum + (d.plaisirMeals || 0) : sum;
+  }, todayPlaisirMeals);

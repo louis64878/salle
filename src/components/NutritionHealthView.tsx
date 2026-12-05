@@ -40,8 +40,17 @@ import {
   WEEKLY_GROCERY_LIST,
   GROCERY_CATEGORY_LABELS,
   NutritionDayMode,
-  GroceryItem
+  GroceryItem,
+  MealCategory,
+  getMealCategory
 } from '../data/nutritionData';
+
+const MEAL_FILTERS: { id: 'all' | MealCategory; label: string }[] = [
+  { id: 'all', label: 'Tous' },
+  { id: 'classic', label: 'Classiques' },
+  { id: 'varied', label: 'Variés' },
+  { id: 'plaisir', label: 'Plaisir' }
+];
 
 import {
   WeekdayFr,
@@ -53,7 +62,9 @@ import {
   DailyNutritionSummary,
   WeighInEntry,
   getAdjustedTargets,
-  toLocalDateKey
+  toLocalDateKey,
+  computeConsumedTotals,
+  countPlaisirMealsLast7Days
 } from '../utils/nutritionCoach';
 
 export interface PersistedNutritionState {
@@ -681,6 +692,11 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
   nutritionState,
   onUpdateNutritionState
 }) => {
+  // Filtre de catégorie de plats par repas
+  const [mealFilterBySlot, setMealFilterBySlot] = useState<
+    Record<string, 'all' | MealCategory>
+  >({});
+
   // Tabs Navigation: 'Menu Quotidien' | 'Liste de Courses' | 'Recettes (Batch Cooking)'
   const [activeTab, setActiveTab] = useState<'menu' | 'groceries' | 'recipes'>('menu');
 
@@ -762,6 +778,12 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
       plannedDailyCostEuro += booster.costEuro * count;
     }
   });
+
+  const plaisirMealsThisWeek = countPlaisirMealsLast7Days(
+    nutritionState.dailyHistory,
+    todayKey,
+    computeConsumedTotals(nutritionState, effectiveDayType).plaisirMeals
+  );
 
   const completedMealsCount = MEAL_SLOTS.filter(
     (s) => nutritionState.completedMealSlots[s.slotId]
@@ -1750,9 +1772,54 @@ export const NutritionHealthView: React.FC<NutritionHealthViewProps> = ({
                   </button>
                 </div>
 
+                {/* Filtre de catégorie : Classiques / Variés / Plaisir */}
+                <div className="flex items-center gap-1.5 mb-2 flex-wrap">
+                  {MEAL_FILTERS.map((f) => {
+                    const currentFilter = mealFilterBySlot[slot.slotId] || 'all';
+                    const isActive = currentFilter === f.id;
+                    const count =
+                      f.id === 'all'
+                        ? slot.options.length
+                        : slot.options.filter((o) => getMealCategory(o) === f.id).length;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() =>
+                          setMealFilterBySlot((prev) => ({ ...prev, [slot.slotId]: f.id }))
+                        }
+                        className={`min-h-[28px] px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
+                          isActive
+                            ? f.id === 'plaisir'
+                              ? 'bg-[#FF2D55] text-white'
+                              : 'bg-[#007AFF] dark:bg-[#0A84FF] text-white'
+                            : 'bg-[#F2F2F7] dark:bg-[#2C2C2E] text-[#6E6E73] dark:text-[#98989D]'
+                        }`}
+                      >
+                        {f.label} · {count}
+                      </button>
+                    );
+                  })}
+                </div>
+                {getMealCategory(activeOption) === 'plaisir' && (
+                  <div className="mb-2 text-[11px] font-medium text-[#D70015] dark:text-[#FF6482] leading-snug">
+                    Repas plaisir : moins de protéines ({macros.proteinG} g). À garder pour 1 à 2 jours
+                    par semaine ({plaisirMealsThisWeek} validé(s) sur 7 jours).
+                  </div>
+                )}
+
                 {/* Sélecteur de Variante */}
                 <div className="apple-segmented flex items-center gap-1 overflow-x-auto no-scrollbar mb-3">
-                  {slot.options.map((opt) => {
+                  {slot.options
+                    .filter((opt) => {
+                      const f = mealFilterBySlot[slot.slotId] || 'all';
+                      return (
+                        f === 'all' ||
+                        getMealCategory(opt) === f ||
+                        opt.optionId === activeOption.optionId
+                      );
+                    })
+                    .map((opt) => {
                     const isSelected = opt.optionId === activeOption.optionId;
                     return (
                       <button

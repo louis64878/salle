@@ -1,3 +1,5 @@
+import { EXTRA_MEAL_OPTIONS } from './nutritionExtraMeals';
+
 export type NutritionDayMode = 'auto' | 'training' | 'rest';
 
 export interface MacroTargets {
@@ -9,8 +11,12 @@ export interface MacroTargets {
   label: string;
 }
 
+export type MealCategory = 'classic' | 'varied' | 'plaisir';
+
 export interface MealOption {
   optionId: string;
+  // classic (par défaut) · varied (autres saveurs, mêmes protéines) · plaisir (moins protéiné, 1–2 j/sem)
+  category?: MealCategory;
   badge: string;
   name: string;
   prepTimeMinutes: number;
@@ -86,8 +92,9 @@ export const MACRO_TARGETS_BY_DAY_TYPE: Record<'training' | 'rest', MacroTargets
   }
 };
 
-// 22 Plats au total (~5 à 6 options par repas) adaptés aux prix Carrefour
-export const MEAL_SLOTS: MealSlotDefinition[] = [
+// Plats classiques (~5 à 6 options par repas) adaptés aux prix Carrefour.
+// Les variantes « Variés » et « Plaisir » sont ajoutées en bas du fichier.
+const BASE_MEAL_SLOTS: MealSlotDefinition[] = [
   {
     slotId: 'breakfast',
     title: '1. Petit-Déj Batch (Fait 1x pour la semaine)',
@@ -771,6 +778,16 @@ export const MEAL_SLOTS: MealSlotDefinition[] = [
     ]
   }
 ];
+
+export const MEAL_SLOTS: MealSlotDefinition[] = BASE_MEAL_SLOTS.map((slot) => ({
+  ...slot,
+  options: [
+    ...slot.options.map((o) => ({ ...o, category: o.category ?? ('classic' as const) })),
+    ...EXTRA_MEAL_OPTIONS[slot.slotId]
+  ]
+}));
+
+export const getMealCategory = (option: MealOption): MealCategory => option.category ?? 'classic';
 
 export const QUICK_FOOD_BOOSTERS: QuickFoodBooster[] = [
   {
